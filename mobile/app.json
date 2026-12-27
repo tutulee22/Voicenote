@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "Voicenote",
+    "slug": "voicenote",
+    "scheme": "voicenote",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "android": {
+      "package": "com.voicenote.app",
+      "permissions": ["RECORD_AUDIO"]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Voicenote to record your voice for notes.",
+          "speechRecognitionPermission": "Allow Voicenote to turn your speech into text."
+        }
+      ]
+    ]
+  }
+}
