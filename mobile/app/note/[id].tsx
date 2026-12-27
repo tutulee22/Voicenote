@@ -19,6 +19,9 @@ export default function NoteScreen() {
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cleanupTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const contentRef = useRef("");
+  const titleRef = useRef("");
+  const titleDirty = useRef(false);
+  const titleCustom = useRef(false);
 
   useEffect(() => { contentRef.current = content; }, [content]);
 
@@ -32,6 +35,8 @@ export default function NoteScreen() {
       }
       setNote(loaded);
       setTitle(loaded.title);
+      titleRef.current = loaded.title;
+      titleCustom.current = loaded.titleIsCustom === 1;
       setContent(loaded.content);
       contentRef.current = loaded.content;
       setBusy(false);
@@ -46,14 +51,14 @@ export default function NoteScreen() {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(async () => {
       const cleaned = cleanTranscript(next);
-      const suggested = note?.titleIsCustom ? undefined : makeTitle(cleaned);
+      const suggested = titleCustom.current ? undefined : makeTitle(cleaned);
       await saveNoteContent(id, cleaned, suggested);
       setContent(cleaned);
       contentRef.current = cleaned;
       if (suggested) setTitle(suggested);
       setMessage("Saved on this device");
     }, 450);
-  }, [id, note?.titleIsCustom]);
+  }, [id]);
 
   useSpeechRecognitionEvent("start", () => {
     setRecording(true);
@@ -136,6 +141,9 @@ export default function NoteScreen() {
   };
 
   const onChangeTitle = (value: string) => {
+    titleRef.current = value;
+    titleDirty.current = true;
+    titleCustom.current = true;
     setTitle(value);
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(async () => {
@@ -147,8 +155,12 @@ export default function NoteScreen() {
   useEffect(() => () => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
     if (cleanupTimer.current) clearTimeout(cleanupTimer.current);
-    if (recording) ExpoSpeechRecognitionModule.stop();
-  }, [recording]);
+    void saveNoteContent(id, contentRef.current);
+    if (titleDirty.current) {
+      void saveNoteTitle(id, titleRef.current.trim() || "Untitled note");
+    }
+    ExpoSpeechRecognitionModule.stop();
+  }, [id]);
 
   if (busy || !note) {
     return <View style={styles.loading}><ActivityIndicator color="#315C4B" /></View>;
