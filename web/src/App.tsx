@@ -16,7 +16,9 @@ function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, 1);
     request.onupgradeneeded = () => {
-      request.result.createObjectStore(STORE, { keyPath: "id" });
+      if (!request.result.objectStoreNames.contains(STORE)) {
+        request.result.createObjectStore(STORE, { keyPath: "id" });
+      }
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -70,7 +72,11 @@ function App() {
   const activeIdRef = useRef<string | null>(null);
   const restartTimer = useRef<number | null>(null);
 
-  const activeNote = notes.find(n => n.id === activeId) ?? null;
+  const activeNote = notes.find(note => note.id === activeId) ?? null;
+
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
 
   useEffect(() => {
     getAllNotes().then(setNotes).catch(() => setMessage("Could not load saved notes."));
@@ -80,21 +86,160 @@ function App() {
     setSpeechSupported(!!SpeechRecognition);
   }, []);
 
+  // A blank draft is never written to IndexedDB. Saving starts only after
+  // the user has entered a title or added written/dictated content.
   useEffect(() => {
     if (!activeNote) return;
+    const hasUserContent = activeNote.content.trim().length > 0 ||
+      (activeNote.customTitle && activeNote.title.trim().length > 0);
+    if (!hasUserContent) return;
+
     const timer = window.setTimeout(() => {
-      const updated = {
-        ...activeNote,
-        updatedAt: new Date().toISOString(),
-        title: activeNote.customTitle ? activeNote.title :
-          (activeNote.content.trim() ? makeTitle(activeNote.content) : "New note")
-      };
-      saveToDB(updated).then(() => {
-        setNotes(current => current.map(n => n.id === updated.id ? updated : n)
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
-      }).catch(() => setMessage("Unable to save this note."));
+      saveToDB(activeNote).catch(() => setMessage("Unable to save this note."));
     }, 400);
-    const visibleNotes = notes.filter(note =>
+
+    return () => window.clearTimeout(timer);
+  }, [activeNote?.id, activeNote?.title, activeNote?.content, activeNote?.customTitle, activeNote?.updatedAt]);
+
+  function stopRecording() {
+    recordingRef.current = false;
+    if (restartTimer.current !== null) {
+      window.clearTimeout(restartTimer.current);
+      restartTimer.current = null;
+    }
+    try {
+      recognition.current?.stop();
+    } catch {
+      // The recognition service may already have stopped.
+    }
+    setRecording(false);
+    setInterim("");
+  }
+
+  function updateActive(patch: Partial<Note>) {
+    if (!activeIdRef.current) return;
+    const now = new Date().toISOString();
+    setNotes(current => current.map(note => {
+      if (note.id !== activeIdRef.current) return note;
+      const updated = { ...note, ...patch, updatedAt: now };
+      if (patch.content !== undefined && !updated.customTitle) {
+        updated.title = patch.content.trim() ? makeTitle(patch.content) : "New note";
+      }
+      return updated;
+    }));
+  }
+
+  function createNote() {
+    stopRecording();
+    const now = new Date().toISOString();
+    const note: Note = {
+      id: crypto.randomUUID(),
+      title: "New note",
+      content: "",
+      createdAt: now,
+      updatedAt: now,
+      customTitle: false
+    };
+    setNotes(current => [note, ...current]);
+    setActiveId(note.id);
+    activeIdRef.current = note.id;
+    setMessage("");
+  }
+
+  function openNote(note: Note) {
+    stopRecording();
+    setActiveId(note.id);
+    activeIdRef.current = note.id;
+    setMessage("");
+  }
+
+  function goHome() {
+    stopRecording();
+    setActiveId(null);
+    activeIdRef.current = null;
+    setMessage("");
+  }
+
+  function startRecording() {
+    const SpeechRecognition =
+      (window as any).SpeechRecognition ||
+      (window as any).webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      setMessage("Speech recognition isn't available in this browser. Try Chrome.");
+      return;
+    }
+    if (!activeIdRef.current) createNote();
+
+    const engine = new SpeechRecognition();
+    recognition.current = engine;
+    engine.lang = "en-NG";
+    engine.continuous = true;
+    engine.interimResults = true;
+
+    engine.onresult = (event: any) => {
+      let finalText = "";
+      let interimText = "";
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        const transcript = event.results[index][0].transcript;
+        if (event.results[index].isFinal) finalText += transcript;
+        else interimText += transcript;
+      }
+      setInterim(interimText);
+      if (finalText.trim()) {
+        const noteId = activeIdRef.current;
+        const now = new Date().toISOString();
+        setNotes(current => current.map(note => {
+          if (note.id !== noteId) return note;
+          const separator = note.content.trim() ? " " : "";
+          const content = note.content + separator + finalText.trim();
+          return {
+            ...note,
+            content,
+            title: note.customTitle ? note.title : makeTitle(content),
+            updatedAt: now
+          };
+        }));
+      }
+    };
+
+    engine.onerror = (event: any) => {
+      if (event.error !== "no-speech" && event.error !== "aborted") {
+        setMessage("Recording stopped: " + event.error);
+      }
+      if (event.error !== "no-speech") {
+        recordingRef.current = false;
+        setRecording(false);
+      }
+    };
+
+    engine.onend = () => {
+      if (recordingRef.current) {
+        restartTimer.current = window.setTimeout(() => {
+          try {
+            engine.start();
+          } catch {
+            // Ignore a restart if the browser still considers recognition active.
+          }
+        }, 250);
+      } else {
+        setRecording(false);
+      }
+    };
+
+    recordingRef.current = true;
+    setRecording(true);
+    setMessage("");
+    try {
+      engine.start();
+    } catch {
+      recordingRef.current = false;
+      setRecording(false);
+      setMessage("Could not start recording. Please try again.");
+    }
+  }
+
+  const visibleNotes = notes.filter(note =>
     (note.title + " " + note.content).toLowerCase().includes(search.toLowerCase())
   );
 
@@ -119,7 +264,7 @@ function App() {
           </div>
           <label className="search-box">
             <span className="search-icon">⌕</span>
-            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search notes" aria-label="Search notes" />
+            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search notes" aria-label="Search notes" />
             <span className="search-shortcut">/</span>
           </label>
           <div className="notes-heading">ALL NOTES</div>
@@ -146,10 +291,15 @@ function App() {
 
       <section className="main-panel">
         <header className="topbar">
-          <div className="breadcrumb">
-            <span>Workspace</span>
-            <span className="breadcrumb-divider">/</span>
-            <strong>{activeNote ? "Note" : "Overview"}</strong>
+          <div className="topbar-left">
+            <button className="home-button" onClick={goHome} aria-label="Go to home">
+              <span aria-hidden="true">⌂</span> Home
+            </button>
+            <div className="breadcrumb">
+              <span>Workspace</span>
+              <span className="breadcrumb-divider">/</span>
+              <strong>{activeNote ? "Note" : "Overview"}</strong>
+            </div>
           </div>
           <div className="local-status"><span className="status-dot" /> Stored on this device</div>
         </header>
@@ -161,17 +311,13 @@ function App() {
                 <p className="eyebrow">YOUR NOTE</p>
                 <span className="note-date">Last activity {dateLabel(activeNote.updatedAt)}</span>
               </div>
-              <button className={`record-button ${recording ? "is-recording" : ""}`} onClick={recording ? stopRecording : startRecording}>
-                <span className="record-dot" />
-                {recording ? "Stop recording" : "Start recording"}
-              </button>
             </div>
 
             <div className="writing-surface">
               <input
                 className="title-input"
                 value={activeNote.title}
-                onChange={e => updateActive({ title: e.target.value, customTitle: true })}
+                onChange={event => updateActive({ title: event.target.value, customTitle: true })}
                 placeholder="Untitled note"
                 aria-label="Note title"
               />
@@ -179,7 +325,7 @@ function App() {
               <textarea
                 className="note-content"
                 value={activeNote.content}
-                onChange={e => updateActive({ content: e.target.value })}
+                onChange={event => updateActive({ content: event.target.value })}
                 placeholder="Your thoughts go here. Start writing, or use the microphone to dictate..."
                 aria-label="Note content"
               />
@@ -189,8 +335,14 @@ function App() {
               {message && <p className="notice">{message}</p>}
               {!speechSupported && <p className="notice">Speech recognition isn't available in this browser. Try Chrome.</p>}
               <footer className="editor-footer">
-                <span>{recording ? <><span className="listening-dot" /> Listening now</> : "All changes save automatically"}</span>
-                <span>{activeNote.content.trim() ? activeNote.content.trim().split(/\s+/).length : 0} words</span>
+                <div className="editor-footer-status">
+                  <span>{recording ? <><span className="listening-dot" /> Listening now</> : "Changes save automatically"}</span>
+                  <span>{activeNote.content.trim() ? activeNote.content.trim().split(/\s+/).length : 0} words</span>
+                </div>
+                <button className={`record-button ${recording ? "is-recording" : ""}`} onClick={recording ? stopRecording : startRecording} disabled={!speechSupported && !recording}>
+                  <span className="record-dot" />
+                  {recording ? "Stop recording" : "Start recording"}
+                </button>
               </footer>
             </div>
           </section>
