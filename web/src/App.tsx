@@ -64,6 +64,7 @@ function App() {
   const [recording, setRecording] = useState(false);
   const [speechSupported, setSpeechSupported] = useState(true);
   const [message, setMessage] = useState("");
+  const [search, setSearch] = useState("");
   const recognition = useRef<any>(null);
   const recordingRef = useRef(false);
   const activeIdRef = useRef<string | null>(null);
@@ -93,230 +94,129 @@ function App() {
           .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
       }).catch(() => setMessage("Unable to save this note."));
     }, 400);
-    return () => window.clearTimeout(timer);
-  }, [activeNote?.content, activeNote?.title, activeNote?.customTitle]);
-
-  function updateActive(changes: Partial<Note>) {
-    if (!activeId) return;
-    setNotes(current => current.map(n =>
-      n.id === activeId ? { ...n, ...changes } : n
-    ));
-  }
-
-  async function createNote() {
-    stopRecording();
-    const now = new Date().toISOString();
-    const note: Note = {
-      id: crypto.randomUUID(),
-      title: "New note",
-      content: "",
-      createdAt: now,
-      updatedAt: now,
-      customTitle: false
-    };
-    await saveToDB(note);
-    setNotes(current => [note, ...current]);
-    setActiveId(note.id);
-    activeIdRef.current = note.id;
-    setMessage("");
-  }
-
-  function openNote(note: Note) {
-    stopRecording();
-    setActiveId(note.id);
-    activeIdRef.current = note.id;
-    setMessage("");
-  }
-
-  function startRecording() {
-    const SpeechRecognition =
-      (window as any).SpeechRecognition ||
-      (window as any).webkitSpeechRecognition;
-
-    if (!SpeechRecognition) {
-      setMessage("Speech recognition is not supported by this browser.");
-      return;
-    }
-    if (!activeId) return;
-
-    setMessage("");
-    recordingRef.current = true;
-    setRecording(true);
-
-    const startRecognition = () => {
-      if (!recordingRef.current) return;
-
-      const engine = new SpeechRecognition();
-      recognition.current = engine;
-      engine.lang = "en-NG";
-      engine.continuous = true;
-      engine.interimResults = true;
-
-      engine.onresult = (event: any) => {
-        let finalText = "";
-        let temporaryText = "";
-
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const result = event.results[i];
-          if (result.isFinal) finalText += result[0].transcript;
-          else temporaryText += result[0].transcript;
-        }
-
-        if (finalText.trim()) {
-          const id = activeIdRef.current;
-          setNotes(current => current.map(note => {
-            if (note.id !== id) return note;
-            const separator = note.content.trim() ? " " : "";
-            return {
-              ...note,
-              content: note.content + separator + finalText.trim(),
-              updatedAt: new Date().toISOString()
-            };
-          }));
-        }
-        setInterim(temporaryText);
-      };
-
-      engine.onerror = (event: any) => {
-        if (event.error !== "no-speech" && event.error !== "aborted") {
-          setMessage("Transcription interrupted: " + event.error);
-        }
-      };
-
-      engine.onend = () => {
-        setInterim("");
-        if (recordingRef.current) {
-          restartTimer.current = window.setTimeout(startRecognition, 300);
-        }
-      };
-
-      try {
-        engine.start();
-      } catch {
-        if (recordingRef.current) {
-          restartTimer.current = window.setTimeout(startRecognition, 500);
-        }
-      }
-    };
-
-    startRecognition();
-  }
-
-  function stopRecording() {
-    recordingRef.current = false;
-    setRecording(false);
-    setInterim("");
-    if (restartTimer.current) window.clearTimeout(restartTimer.current);
-    if (recognition.current) {
-      try { recognition.current.stop(); } catch {}
-      recognition.current = null;
-    }
-  }
-
-  useEffect(() => {
-    return () => {
-      recordingRef.current = false;
-      if (restartTimer.current) window.clearTimeout(restartTimer.current);
-      if (recognition.current) {
-        try { recognition.current.stop(); } catch {}
-      }
-    };
-  }, []);
-
-  function goHome() {
-    stopRecording();
-    setActiveId(null);
-  }
+    const visibleNotes = notes.filter(note =>
+    (note.title + " " + note.content).toLowerCase().includes(search.toLowerCase())
+  );
 
   return (
-    <main className="app">
-      <header className="topbar">
-        <button className="brand" onClick={goHome}>voicenote<span>.</span></button>
-        {activeNote && <button className="back-button" onClick={goHome}>All notes</button>}
-      </header>
+    <main className="app-shell">
+      <aside className="sidebar">
+        <button className="brand" onClick={goHome} aria-label="Voicenote home">
+          <span className="brand-mark"><span /></span>
+          <span>voice<span className="brand-light">note</span></span>
+        </button>
 
-      {!activeNote ? (
-        <section className="home">
-          <div className="home-heading">
-            <div>
-              <p className="eyebrow">YOUR THOUGHTS, CAPTURED</p>
-              <h1>Your notes</h1>
-              <p className="subheading">A quiet place for everything on your mind.</p>
-            </div>
-            <button className="primary-button" onClick={createNote}>＋ New note</button>
+        <button className="new-note-button" onClick={createNote}>
+          <span className="plus-icon">＋</span>
+          <span>New note</span>
+          <span className="shortcut">⌘ N</span>
+        </button>
+
+        <div className="sidebar-section">
+          <div className="section-heading">
+            <span>YOUR WORKSPACE</span>
+            <span className="note-count">{notes.length}</span>
           </div>
-
-          {notes.length === 0 ? (
-            <div className="empty">
-              <div className="empty-icon">✎</div>
-              <h2>Nothing here yet.</h2>
-              <p>Create a note and start capturing your thoughts.</p>
-              <button className="primary-button" onClick={createNote}>Create your first note</button>
-            </div>
-          ) : (
-            <div className="note-list">
-              {notes.map(note => (
-                <button className="note-card" key={note.id} onClick={() => openNote(note)}>
-                  <div className="note-card-top">
-                    <h2>{note.title || "New note"}</h2>
-                    <span>{dateLabel(note.updatedAt)}</span>
-                  </div>
-                  <p>{note.content || "No content yet"}</p>
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
-      ) : (
-        <section className="editor">
-          <div className="editor-heading">
-            <div className="editor-label">
-              <p className="eyebrow">YOUR NOTE</p>
-              <span>{dateLabel(activeNote.updatedAt)}</span>
-            </div>
-            <button
-              className={`record-button ${recording ? "is-recording" : ""}`}
-              onClick={recording ? stopRecording : startRecording}
-            >
-              <span className="record-dot" />
-              {recording ? "Stop recording" : "Start recording"}
-            </button>
+          <label className="search-box">
+            <span className="search-icon">⌕</span>
+            <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search notes" aria-label="Search notes" />
+            <span className="search-shortcut">/</span>
+          </label>
+          <div className="notes-heading">ALL NOTES</div>
+          <div className="sidebar-notes">
+            {visibleNotes.length === 0 ? (
+              <p className="sidebar-empty">{search ? "No notes match your search." : "Your notes will appear here."}</p>
+            ) : visibleNotes.map(note => (
+              <button key={note.id} className={`sidebar-note ${activeId === note.id ? "selected" : ""}`} onClick={() => openNote(note)}>
+                <span className="sidebar-note-icon">▤</span>
+                <span className="sidebar-note-copy">
+                  <strong>{note.title || "New note"}</strong>
+                  <small>{note.content.trim() ? note.content.trim().slice(0, 48) : "No content yet"}</small>
+                </span>
+              </button>
+            ))}
           </div>
+        </div>
 
-          <input
-            className="title-input"
-            value={activeNote.title}
-            onChange={e => updateActive({ title: e.target.value, customTitle: true })}
-            placeholder="Note title"
-            aria-label="Note title"
-          />
+        <div className="sidebar-bottom">
+          <span className="privacy-icon">◈</span>
+          <div><strong>Private by default</strong><small>Your notes stay on this device.</small></div>
+        </div>
+      </aside>
 
-          <textarea
-            className="note-content"
-            value={activeNote.content}
-            onChange={e => updateActive({ content: e.target.value })}
-            placeholder="Start writing, or tap Start recording to dictate..."
-            aria-label="Note content"
-          />
-
-          {interim && (
-            <div className="live-transcript">
-              <span className="live-dot" />
-              {interim}
-            </div>
-          )}
-
-          <div className="editor-footer">
-            <span>{recording ? "Listening…" : "Changes save automatically"}</span>
-            <span>{activeNote.content.trim() ? activeNote.content.trim().split(/\s+/).length : 0} words</span>
+      <section className="main-panel">
+        <header className="topbar">
+          <div className="breadcrumb">
+            <span>Workspace</span>
+            <span className="breadcrumb-divider">/</span>
+            <strong>{activeNote ? "Note" : "Overview"}</strong>
           </div>
+          <div className="local-status"><span className="status-dot" /> Stored on this device</div>
+        </header>
 
-          {!speechSupported && (
-            <p className="notice">Speech recognition isn't available in this browser. Try Chrome.</p>
-          )}
-          {message && <p className="notice">{message}</p>}
-        </section>
-      )}
+        {activeNote ? (
+          <section className="editor-view">
+            <div className="editor-toolbar">
+              <div>
+                <p className="eyebrow">YOUR NOTE</p>
+                <span className="note-date">Last activity {dateLabel(activeNote.updatedAt)}</span>
+              </div>
+              <button className={`record-button ${recording ? "is-recording" : ""}`} onClick={recording ? stopRecording : startRecording}>
+                <span className="record-dot" />
+                {recording ? "Stop recording" : "Start recording"}
+              </button>
+            </div>
+
+            <div className="writing-surface">
+              <input
+                className="title-input"
+                value={activeNote.title}
+                onChange={e => updateActive({ title: e.target.value, customTitle: true })}
+                placeholder="Untitled note"
+                aria-label="Note title"
+              />
+              <div className="writing-divider" />
+              <textarea
+                className="note-content"
+                value={activeNote.content}
+                onChange={e => updateActive({ content: e.target.value })}
+                placeholder="Your thoughts go here. Start writing, or use the microphone to dictate..."
+                aria-label="Note content"
+              />
+              {interim && (
+                <div className="live-transcript"><span className="live-dot" />{interim}</div>
+              )}
+              {message && <p className="notice">{message}</p>}
+              {!speechSupported && <p className="notice">Speech recognition isn't available in this browser. Try Chrome.</p>}
+              <footer className="editor-footer">
+                <span>{recording ? <><span className="listening-dot" /> Listening now</> : "All changes save automatically"}</span>
+                <span>{activeNote.content.trim() ? activeNote.content.trim().split(/\s+/).length : 0} words</span>
+              </footer>
+            </div>
+          </section>
+        ) : (
+          <section className="welcome-view">
+            <div className="welcome-kicker"><span className="kicker-line" /> A CLEARER SPACE TO THINK</div>
+            <h1>Make room for<br /><em>what matters.</em></h1>
+            <p className="welcome-copy">Capture a thought before it slips away. Write it down or say it out loud — your notes are saved privately on this device.</p>
+            <button className="welcome-cta" onClick={createNote}>Create a note <span>↗</span></button>
+            <div className="welcome-art" aria-hidden="true">
+              <div className="art-orbit orbit-one" />
+              <div className="art-orbit orbit-two" />
+              <div className="art-paper">
+                <span className="paper-label">A THOUGHT, TO KEEP</span>
+                <span className="paper-line line-long" />
+                <span className="paper-line line-medium" />
+                <span className="paper-line line-short" />
+                <span className="paper-scribble">✳</span>
+              </div>
+              <span className="art-spark spark-one">✳</span>
+              <span className="art-spark spark-two">·</span>
+            </div>
+            <div className="welcome-footnote"><span>01</span> YOUR IDEAS, IN YOUR WORDS <span className="footnote-rule" /> NO ACCOUNT. NO CLUTTER.</div>
+          </section>
+        )}
+      </section>
     </main>
   );
 }
