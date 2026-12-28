@@ -7,6 +7,7 @@ type Note = {
   createdAt: string;
   updatedAt: string;
   customTitle: boolean;
+  deletedAt?: string | null;
 };
 
 const DB_NAME = "voicenote-db";
@@ -46,6 +47,29 @@ async function saveToDB(note: Note) {
   });
 }
 
+async function deleteFromDB(id: string) {
+  const db = await openDB();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    tx.objectStore(STORE).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+function isEmptyDraft(note: Note) {
+  return !note.content.trim() && !note.title.trim().length || (
+    note.title.trim() === "New note" && !note.content.trim()
+  );
+}
+
+function isExpired(note: Note, now = Date.now()) {
+  return !!note.deletedAt &&
+    now - new Date(note.deletedAt).getTime() >= TRASH_RETENTION_MS;
+}
+
 function makeTitle(content: string) {
   const words = content.trim().split(/\s+/).slice(0, 7);
   if (!words.length || !words[0]) return "New note";
@@ -67,6 +91,7 @@ function App() {
   const [speechSupported, setSpeechSupported] = useState(true);
   const [message, setMessage] = useState("");
   const [search, setSearch] = useState("");
+  const [view, setView] = useState<"notes" | "trash">("notes");
   const recognition = useRef<any>(null);
   const recordingRef = useRef(false);
   const activeIdRef = useRef<string | null>(null);
@@ -79,7 +104,13 @@ function App() {
   }, [activeId]);
 
   useEffect(() => {
-    getAllNotes().then(setNotes).catch(() => setMessage("Could not load saved notes."));
+    getAllNotes()
+      .then(async loaded => {
+        const expired = loaded.filter(isExpired);
+        await Promise.all(expired.map(note => deleteFromDB(note.id)));
+        setNotes(loaded.filter(note => !isExpired(note)));
+      })
+      .catch(() => setMessage("Could not load saved notes."));
     const SpeechRecognition =
       (window as any).SpeechRecognition ||
       (window as any).webkitSpeechRecognition;
@@ -89,7 +120,7 @@ function App() {
   // A blank draft is never written to IndexedDB. Saving starts only after
   // the user has entered a title or added written/dictated content.
   useEffect(() => {
-    if (!activeNote) return;
+    if (!activeNote || activeNote.deletedAt) return;
     const hasUserContent = activeNote.content.trim().length > 0 ||
       (activeNote.customTitle && activeNote.title.trim().length > 0);
     if (!hasUserContent) return;
@@ -129,8 +160,20 @@ function App() {
     }));
   }
 
+  function discardEmptyDraft() {
+    const currentId = activeIdRef.current;
+    if (!currentId) return;
+    const current = notes.find(note => note.id === currentId);
+    if (current && isEmptyDraft(current)) {
+      setNotes(items => items.filter(note => note.id !== currentId));
+      deleteFromDB(currentId).catch(() => setMessage("Could not discard the empty note."));
+    }
+  }
+
   function createNote() {
     stopRecording();
+    discardEmptyDraft();
+    setView("notes");
     const now = new Date().toISOString();
     const note: Note = {
       id: crypto.randomUUID(),
@@ -148,6 +191,8 @@ function App() {
 
   function openNote(note: Note) {
     stopRecording();
+    discardEmptyDraft();
+    setView("notes");
     setActiveId(note.id);
     activeIdRef.current = note.id;
     setMessage("");
@@ -155,8 +200,54 @@ function App() {
 
   function goHome() {
     stopRecording();
+    discardEmptyDraft();
+    setView("notes");
     setActiveId(null);
     activeIdRef.current = null;
+    setMessage("");
+  }
+
+  async function moveToTrash(note: Note) {
+    stopRecording();
+    const trashed = { ...note, deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+    setNotes(current => current.map(item => item.id === note.id ? trashed : item));
+    setActiveId(null);
+    activeIdRef.current = null;
+    setView("notes");
+    try {
+      await saveToDB(trashed);
+    } catch {
+      setMessage("Could not move the note to Trash.");
+    }
+  }
+
+  async function restoreNote(note: Note) {
+    const restored = { ...note, deletedAt: null, updatedAt: new Date().toISOString() };
+    setNotes(current => current.map(item => item.id === note.id ? restored : item));
+    try {
+      await saveToDB(restored);
+    } catch {
+      setMessage("Could not restore the note.");
+    }
+  }
+
+  async function permanentlyDelete(note: Note) {
+    if (!window.confirm("Permanently delete this note? This cannot be undone.")) return;
+    try {
+      await deleteFromDB(note.id);
+      setNotes(current => current.filter(item => item.id !== note.id));
+    } catch {
+      setMessage("Could not permanently delete the note.");
+    }
+  }
+
+  function openTrash() {
+    stopRecording();
+    discardEmptyDraft();
+    setActiveId(null);
+    activeIdRef.current = null;
+    setView("trash");
+    setSearch("");
     setMessage("");
   }
 
@@ -239,7 +330,9 @@ function App() {
     }
   }
 
-  const visibleNotes = notes.filter(note =>
+  const activeNotes = notes.filter(note => !note.deletedAt);
+  const trashedNotes = notes.filter(note => !!note.deletedAt);
+  const visibleNotes = activeNotes.filter(note =>
     (note.title + " " + note.content).toLowerCase().includes(search.toLowerCase())
   );
 
@@ -260,16 +353,34 @@ function App() {
         <div className="sidebar-section">
           <div className="section-heading">
             <span>YOUR WORKSPACE</span>
-            <span className="note-count">{notes.length}</span>
+            <span className="note-count">{activeNotes.length}</span>
           </div>
           <label className="search-box">
             <span className="search-icon">⌕</span>
             <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search notes" aria-label="Search notes" />
             <span className="search-shortcut">/</span>
           </label>
-          <div className="notes-heading">ALL NOTES</div>
+          <button className={`workspace-nav-item ${view === "notes" ? "active" : ""}`} onClick={() => { setView("notes"); setSearch(""); }}>
+            <span>▤</span> All notes <span className="nav-count">{activeNotes.length}</span>
+          </button>
+          <button className={`workspace-nav-item ${view === "trash" ? "active" : ""}`} onClick={openTrash}>
+            <span>▱</span> Trash <span className="nav-count">{trashedNotes.length}</span>
+          </button>
+          <div className="notes-heading">{view === "trash" ? "TRASH" : "ALL NOTES"}</div>
           <div className="sidebar-notes">
-            {visibleNotes.length === 0 ? (
+            {view === "trash" ? (
+              trashedNotes.length === 0
+                ? <p className="sidebar-empty">Trash is empty.</p>
+                : trashedNotes.map(note => (
+                    <button key={note.id} className="sidebar-note" onClick={() => setMessage("Restore this note from the Trash panel.")}>
+                      <span className="sidebar-note-icon">▱</span>
+                      <span className="sidebar-note-copy">
+                        <strong>{note.title || "New note"}</strong>
+                        <small>Deleted {dateLabel(note.deletedAt!)}</small>
+                      </span>
+                    </button>
+                  ))
+            ) : visibleNotes.length === 0 ? (
               <p className="sidebar-empty">{search ? "No notes match your search." : "Your notes will appear here."}</p>
             ) : visibleNotes.map(note => (
               <button key={note.id} className={`sidebar-note ${activeId === note.id ? "selected" : ""}`} onClick={() => openNote(note)}>
@@ -304,13 +415,43 @@ function App() {
           <div className="local-status"><span className="status-dot" /> Stored on this device</div>
         </header>
 
-        {activeNote ? (
+        {view === "trash" ? (
+          <section className="trash-view">
+            <div className="trash-heading">
+              <div>
+                <p className="eyebrow">YOUR WORKSPACE</p>
+                <h1>Trash</h1>
+                <p>Notes are permanently deleted 30 days after they're moved here.</p>
+              </div>
+            </div>
+            {trashedNotes.length === 0 ? (
+              <div className="trash-empty"><span>▱</span><strong>Trash is empty</strong><p>Notes you delete will appear here for 30 days.</p></div>
+            ) : (
+              <div className="trash-list">
+                {trashedNotes.map(note => (
+                  <article className="trash-note" key={note.id}>
+                    <div className="trash-note-copy">
+                      <strong>{note.title || "New note"}</strong>
+                      <p>{note.content.trim() || "No content"}</p>
+                      <small>Deleted {dateLabel(note.deletedAt!)} · Automatically deleted after 30 days</small>
+                    </div>
+                    <div className="trash-actions">
+                      <button onClick={() => restoreNote(note)}>Restore</button>
+                      <button className="permanent-delete" onClick={() => permanentlyDelete(note)}>Delete permanently</button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        ) : activeNote ? (
           <section className="editor-view">
             <div className="editor-toolbar">
               <div>
                 <p className="eyebrow">YOUR NOTE</p>
                 <span className="note-date">Last activity {dateLabel(activeNote.updatedAt)}</span>
               </div>
+              <button className="move-to-trash" onClick={() => moveToTrash(activeNote)} aria-label="Move note to Trash">Move to Trash</button>
             </div>
 
             <div className="writing-surface">
