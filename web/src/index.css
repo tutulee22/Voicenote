@@ -203,3 +203,41 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
   .topbar-left { gap: 12px; }
   .home-button { padding: 6px 8px; }
 }
+
+
+/* Keep the recording action at the bottom edge of the note page. */
+.editor-view {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - 74px);
+}
+.writing-surface {
+  flex: 1 0 auto;
+}
+.editor-recording-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  justify-content: flex-end;
+  padding: 14px 0 18px;
+  margin-top: auto;
+  background: linear-gradient(to bottom, #f8f9f600, #f8f9f6 24%);
+}
+.editor-recording-bar .record-button {
+  min-width: 156px;
+  justify-content: center;
+  padding: 12px 18px;
+  box-shadow: 0 4px 14px #263c2e12;
+}
+@media (max-width: 640px) {
+  .editor-view {
+    min-height: calc(100vh - 54px);
+  }
+  .editor-recording-bar {
+    padding: 12px 0 max(14px, env(safe-area-inset-bottom));
+  }
+  .editor-recording-bar .record-button {
+    width: 100%;
+  }
+}
