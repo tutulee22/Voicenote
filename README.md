@@ -1,43 +1,45 @@
 # Voicenote
 
-Voicenote is an Android-first, voice-first note-taking app. The mobile client is built with Expo and React Native; a Node.js backend is reserved for future online services.
+Voicenote is a voice-first note-taking web app. The current web client is built with React, TypeScript, and Vite.
 
 ## Product principles
 
 - Speech is the primary input; the keyboard remains available for editing.
-- Speech appears as live transcription.
-- Text is conservatively formatted after recognition results/pause: punctuation, spacing, and sentence capitalization. The app must preserve the speaker's wording and meaning.
-- Users can stop dictation and later continue in the same note. New text is appended.
+- Recognized speech appears as live transcription where the browser supports it.
+- Users can start and stop dictation. Pausing and restarting recognition must not discard completed text.
+- Users can reopen a note and continue dictating; new text is appended to the existing note.
 - Notes have automatically generated titles that users can rename.
 - Notes and edits are saved automatically in place.
-- Notes are stored locally first and remain available offline.
-- The first release targets Android. iOS is out of scope for the initial release.
+- Note data is stored locally in the browser using IndexedDB.
+- Browser speech recognition availability and offline support depend on the browser and its speech service. The app does not promise offline dictation.
 
 ## Repository layout
 
-- `mobile/`: Expo Router app, local SQLite storage, speech recognition, and note UI.
-- `server/`: reserved Node.js API scaffold for future optional online functionality.
+- `web/`: React + TypeScript web application, IndexedDB note storage, and browser speech recognition.
+- `mobile/`: earlier Expo/React Native implementation retained for reference during the migration.
+- `server/`: reserved Node.js API scaffold; not used by the current web app.
 - `shared/`: shared types and constants.
 - `docs/`: product and technical documentation.
 
-## Run the Android app
+## Run the web app
 
-Requirements: Node.js LTS, Android Studio/Android SDK, and an Android device or emulator.
+Requirements: Node.js and npm.
 
 ```bash
-cd mobile
+cd web
 npm install
-npx expo install --fix
-npx expo run:android
-npx expo start --dev-client
+npm run dev
 ```
 
-The speech-recognition module contains native Android code, so **Expo Go is not sufficient**. Build and install the development client with `npx expo run:android`. See the [speech-recognition package setup](https://github.com/jamsch/expo-speech-recognition#installation).
+Open the local URL printed by Vite (normally `http://localhost:5173/`). For a production build:
 
-## Offline behaviour
+```bash
+npm run build
+npm run preview
+```
 
-Notes are stored in the device's SQLite database. Speech recognition uses the Android speech service available on the device; offline recognition depends on the device, Android version, speech service, and installed language model. The app must not assume every Android device has offline English recognition available. A future iteration can add an explicit offline-model setup screen and a cloud fallback if a suitable free service is selected.
+Use a supported browser such as Chrome and grant microphone permission to try speech recognition. Browser speech recognition may use an online service and may not work offline.
 
 ## Current implementation boundary
 
-The first mobile slice includes the notes list, note editor, local persistence, generated titles, and native speech-recognition integration. Text cleanup is intentionally conservative and local. There is no account system, cloud sync, remote transcription service, or production Node.js API yet.
+The web MVP includes a chronological notes list, editable note title and body, IndexedDB persistence, generated titles, and browser speech recognition with start/stop controls. There is no account system, cloud sync, remote transcription service, or production Node.js API yet. Conservative transcript cleanup and installable/offline PWA support remain future work.
