@@ -339,11 +339,13 @@ function App() {
                   <span>{recording ? <><span className="listening-dot" /> Listening now</> : "Changes save automatically"}</span>
                   <span>{activeNote.content.trim() ? activeNote.content.trim().split(/\s+/).length : 0} words</span>
                 </div>
-                <button className={`record-button ${recording ? "is-recording" : ""}`} onClick={recording ? stopRecording : startRecording} disabled={!speechSupported && !recording}>
-                  <span className="record-dot" />
-                  {recording ? "Stop recording" : "Start recording"}
-                </button>
               </footer>
+            </div>
+            <div className="editor-recording-bar">
+              <button className={`record-button ${recording ? "is-recording" : ""}`} onClick={recording ? stopRecording : startRecording} disabled={!speechSupported && !recording}>
+                <span className="record-dot" />
+                {recording ? "Stop recording" : "Start recording"}
+              </button>
             </div>
           </section>
         ) : (
