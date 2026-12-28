@@ -1,15 +1,14 @@
 # Voicenote — MVP product specification
 
 ## Product
-An Android-first, voice-first note-taking app. Speaking is the primary way to create content; typing remains available for editing.
+A voice-first note-taking web app. Speaking is the primary way to create content; typing remains available for editing.
 
 ## Core user journey
-1. The user creates a note and starts recording.
-2. Recognized words appear live while the user speaks.
-3. When speech recognition returns a completed phrase / the user pauses, Voicenote applies conservative cleanup.
-4. The user stops the session. The note remains saved.
-5. The user can reopen the same note and dictate again. New text is appended to the existing content.
-6. The user can manually edit the title and body. Changes autosave to the same note.
+1. The user creates a note and starts dictation.
+2. Recognized words appear while the user speaks, subject to browser speech-recognition support.
+3. The user stops dictation. Completed text remains in the note.
+4. The user can reopen the same note and dictate again. New text is appended to the existing content.
+5. The user can manually edit the title and body. Changes autosave to the same note.
 
 ## Content rules
 - Correct recognition/typing errors where reliably identifiable.
@@ -23,18 +22,18 @@ An Android-first, voice-first note-taking app. Speaking is the primary way to cr
 - Each row displays an automatically generated, editable title and date.
 - No folders, tags, notebooks, or categories in the MVP.
 
-## Offline-first requirements
-- SQLite is the source of truth for notes on the device.
-- Note creation, editing, and reading must work without connectivity.
-- Speech recognition offline capability depends on Android's speech provider and installed locale models. The app must detect capability rather than promise universal offline transcription.
-- If offline transcription is unavailable, preserve any text already recognized and clearly tell the user that speech recognition needs connectivity or an installed offline language model.
+## Local storage and offline behaviour
+- IndexedDB is the source of truth for notes in the browser.
+- Note creation, editing, and reading should work offline after the app has loaded.
+- Speech recognition uses the browser's Web Speech API when available. Recognition support, language availability, and offline capability depend on the browser and its speech provider.
+- The app must not promise universal offline dictation.
 - No cloud account or sync in the first milestone.
 
 ## Platform
-- Android first.
-- iOS is explicitly out of scope for the first release.
+- Web first.
+- The earlier Android implementation is retained in `mobile/` during the migration and is not the current development target.
 
 ## Current implementation status
-- Implemented in the repository: Expo Router shell, notes list, note editor, SQLite persistence, generated titles, conservative text formatting, speech-recognition integration, start/stop controls, append-to-existing-note flow.
-- Not yet implemented: tested offline-model availability/download UX, robust fallback between offline and network recognition, advanced grammar correction, cloud correction provider, server API, authentication, cloud sync, audio archive/playback.
-- The current cleanup helper performs deterministic formatting only. It is not an AI grammar editor. Any later correction service must follow the content-preservation rules above and must never silently replace a note with a paraphrase.
+- Implemented in `web/`: React/Vite application shell, notes list, note editor, IndexedDB persistence, generated titles, browser speech recognition, start/stop controls, and append-to-existing-note flow.
+- Not yet implemented: conservative transcript cleanup, installable/offline PWA support, robust cross-browser speech support, tested offline speech recognition, server API, authentication, or cloud sync.
+- The current web app does not include an AI grammar editor. Any later correction service must follow the content-preservation rules above and must never silently replace a note with a paraphrase.
