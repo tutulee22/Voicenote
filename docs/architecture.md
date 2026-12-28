@@ -1,9 +1,10 @@
 # Architecture
 
-- `mobile/`: Expo + React Native client using Expo Router and TypeScript.
-- `server/`: Node.js API.
+- `web/`: React + TypeScript + Vite browser client.
+- `mobile/`: earlier Expo + React Native implementation retained during migration.
+- `server/`: reserved Node.js API; not used by the current web MVP.
 - `shared/`: cross-project types and constants.
 
-The mobile client handles presentation, navigation, local state, audio capture/playback, and API communication. The server handles identity, authorization, validation, persistence, and upload orchestration. Audio logic belongs in dedicated services.
+The current web client handles presentation, note editing, browser speech recognition, and local persistence. IndexedDB is the source of truth for notes in the browser. Speech recognition uses the browser's Web Speech API when available; browser/provider support and offline capability vary, so offline dictation must not be assumed.
 
-Decisions still open: database, authentication/session strategy, audio object storage, API framework, and deployment target.
+No account system, cloud synchronization, or remote transcription service is part of the current milestone.
