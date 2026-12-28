@@ -275,17 +275,9 @@ function App() {
     }
   }
 
-  function startRecording() {
-    const SpeechRecognition =
-      (window as any).SpeechRecognition ||
-      (window as any).webkitSpeechRecognition;
-
-    if (!SpeechRecognition) {
-      setMessage("Speech recognition isn't available in this browser. Try Chrome.");
-      return;
-    }
-    if (!activeIdRef.current) createNote();
-
+  function startRecognitionSession(SpeechRecognition: any) {
+    // Create a fresh recognition session after Android Chrome ends one.
+    // Reusing the same engine can replay its previous final results.
     const engine = new SpeechRecognition();
     recognition.current = engine;
     engine.lang = "en-NG";
@@ -331,20 +323,13 @@ function App() {
     engine.onend = () => {
       if (recordingRef.current) {
         restartTimer.current = window.setTimeout(() => {
-          try {
-            engine.start();
-          } catch {
-            // Ignore a restart if the browser still considers recognition active.
-          }
+          if (recordingRef.current) startRecognitionSession(SpeechRecognition);
         }, 250);
       } else {
         setRecording(false);
       }
     };
 
-    recordingRef.current = true;
-    setRecording(true);
-    setMessage("");
     try {
       engine.start();
     } catch {
@@ -352,6 +337,24 @@ function App() {
       setRecording(false);
       setMessage("Could not start recording. Please try again.");
     }
+  }
+
+  function startRecording() {
+    const SpeechRecognition =
+      (window as any).SpeechRecognition ||
+      (window as any).webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      setMessage("Speech recognition isn't available in this browser. Try Chrome.");
+      return;
+    }
+    if (recordingRef.current) return;
+    if (!activeIdRef.current) createNote();
+
+    recordingRef.current = true;
+    setRecording(true);
+    setMessage("");
+    startRecognitionSession(SpeechRecognition);
   }
 
   const activeNotes = notes.filter(note => !note.deletedAt);
