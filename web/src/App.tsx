@@ -60,9 +60,7 @@ async function deleteFromDB(id: string) {
 const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 function isEmptyDraft(note: Note) {
-  return !note.content.trim() && !note.title.trim().length || (
-    note.title.trim() === "New note" && !note.content.trim()
-  );
+  return !note.content.trim() && (!note.customTitle || !note.title.trim());
 }
 
 function isExpired(note: Note, now = Date.now()) {
