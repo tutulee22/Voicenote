@@ -207,21 +207,32 @@ function App() {
 
   async function moveToTrash(note: Note) {
     stopRecording();
+
+    // Empty, never-saved drafts are discarded rather than added to Trash.
     if (isEmptyDraft(note)) {
       setNotes(current => current.filter(item => item.id !== note.id));
       setActiveId(null);
       activeIdRef.current = null;
+      setView("notes");
       return;
     }
-    const trashed = { ...note, deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
-    setNotes(current => current.map(item => item.id === note.id ? trashed : item));
-    setActiveId(null);
-    activeIdRef.current = null;
-    setView("notes");
+
+    // Persist first so a failed write never makes the note disappear from the UI.
+    const trashed: Note = {
+      ...note,
+      deletedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
     try {
       await saveToDB(trashed);
+      setNotes(current => current.map(item => item.id === note.id ? trashed : item));
+      setActiveId(null);
+      activeIdRef.current = null;
+      setView("trash");
+      setMessage("");
     } catch {
-      setMessage("Could not move the note to Trash.");
+      setMessage("Could not move the note to Trash. Your note has been kept.");
     }
   }
 
