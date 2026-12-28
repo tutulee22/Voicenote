@@ -209,6 +209,12 @@ function App() {
 
   async function moveToTrash(note: Note) {
     stopRecording();
+    if (isEmptyDraft(note)) {
+      setNotes(current => current.filter(item => item.id !== note.id));
+      setActiveId(null);
+      activeIdRef.current = null;
+      return;
+    }
     const trashed = { ...note, deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
     setNotes(current => current.map(item => item.id === note.id ? trashed : item));
     setActiveId(null);
@@ -241,7 +247,7 @@ function App() {
     }
   }
 
-  function openTrash() {
+  async function openTrash() {
     stopRecording();
     discardEmptyDraft();
     setActiveId(null);
@@ -249,6 +255,15 @@ function App() {
     setView("trash");
     setSearch("");
     setMessage("");
+    const expired = notes.filter(isExpired);
+    if (expired.length) {
+      try {
+        await Promise.all(expired.map(note => deleteFromDB(note.id)));
+        setNotes(current => current.filter(note => !isExpired(note)));
+      } catch {
+        setMessage("Some expired notes could not be permanently deleted.");
+      }
+    }
   }
 
   function startRecording() {
@@ -369,17 +384,7 @@ function App() {
           <div className="notes-heading">{view === "trash" ? "TRASH" : "ALL NOTES"}</div>
           <div className="sidebar-notes">
             {view === "trash" ? (
-              trashedNotes.length === 0
-                ? <p className="sidebar-empty">Trash is empty.</p>
-                : trashedNotes.map(note => (
-                    <button key={note.id} className="sidebar-note" onClick={() => setMessage("Restore this note from the Trash panel.")}>
-                      <span className="sidebar-note-icon">▱</span>
-                      <span className="sidebar-note-copy">
-                        <strong>{note.title || "New note"}</strong>
-                        <small>Deleted {dateLabel(note.deletedAt!)}</small>
-                      </span>
-                    </button>
-                  ))
+              <p className="sidebar-empty">Manage deleted notes in the main panel.</p>
             ) : visibleNotes.length === 0 ? (
               <p className="sidebar-empty">{search ? "No notes match your search." : "Your notes will appear here."}</p>
             ) : visibleNotes.map(note => (
